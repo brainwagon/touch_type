@@ -68,8 +68,10 @@ red Esc / blue Enter).
   organic drift. Space alternates between thumbs.
 - **Hands.** Procedural Three.js models (capsule palm, knuckle bar, thumb
   mound, three-segment fingers with nails, forearm + sleeve). Fingertips are
-  placed by a per-finger FABRIK solver with an arched-finger bias, so fingers
-  curl naturally over the keys.
+  placed by a per-finger planar IK solver (segment angles in the finger's
+  flexion plane, solved exactly), and the hands sit behind/above the home
+  row far enough that the knuckle-to-key chord is ~0.8 of full finger
+  length, so fingers arch naturally over the keys instead of folding back.
 
 ## Controls
 
