@@ -103,7 +103,7 @@ striking out and back so the hands barely travel at all.</textarea>
       <span id="st-key"></span>
     </div>
     <p class="sub" style="margin-top:auto">Keyboard: <code>python3 scripts/generate_keyboard.py</code> (forma) ·
-      Hands/fingers: procedural Three.js with FABRIK finger IK.</p>
+      Hands/fingers: procedural Three.js with planar finger IK.</p>
   </aside>
 
   <div id="view">
@@ -276,13 +276,14 @@ class Hand {
     const palmGeo = new THREE.CapsuleGeometry(40,26,8,20); palmGeo.rotateX(Math.PI/2);
     const palm = new THREE.Mesh(palmGeo, mat);
     palm.scale.set(1.03,0.30,1.0);   // flattened capsule: organic palm, rounded knuckle edge
+    palm.position.z = -6;           // front edge sits just behind the knuckle line
     palm.castShadow = palm.receiveShadow = true; this.root.add(palm);
     const knuckleBarGeo = new THREE.CapsuleGeometry(8.5,60,4,12); knuckleBarGeo.rotateZ(Math.PI/2);
     const knuckleBar = new THREE.Mesh(knuckleBarGeo, mat);
-    knuckleBar.position.set(0,1,-48); knuckleBar.castShadow=true; this.root.add(knuckleBar);
+    knuckleBar.position.set(0,1,-54); knuckleBar.castShadow=true; this.root.add(knuckleBar);
     const mound = new THREE.Mesh(new THREE.SphereGeometry(1,20,14), mat);
     const s = side==='L'?1:-1;
-    mound.scale.set(15,10,27); mound.position.set(s*35,-4,-8); mound.castShadow=true; this.root.add(mound);
+    mound.scale.set(15,10,27); mound.position.set(s*35,-4,-16); mound.castShadow=true; this.root.add(mound);
     // wrist + forearm + sleeve, trailing back toward the typist (+Z local)
     const wrist = new THREE.Mesh(new THREE.SphereGeometry(1,20,14), mat);
     wrist.scale.set(34,15,26); wrist.position.set(0,-2,52); wrist.castShadow=true; this.root.add(wrist);
@@ -298,10 +299,14 @@ class Hand {
     sleeve.castShadow=true; arm.add(sleeve);
     // fingers
     this.fingers = {};
+    // Knuckle (MCP) line: pinky knuckles sit 12mm forward of the others --
+    // the pinky is ~25mm shorter overall, so on a straight knuckle line it
+    // would have to hyperextend to reach its home key while the others curl.
     const defs = [...FINGER_ORDER[side].map(f=>({f, lens:SEG_LEN[f],
-        r:[7.6,6.6,5.4], root:new THREE.Vector3(KNUCKLE_X[side][f],-5,-54)})),
+        r:[7.6,6.6,5.4],
+        root:new THREE.Vector3(KNUCKLE_X[side][f],-5,(f==='L0'||f==='R3')?-66:-54)})),
       { f:this.thumbSide, lens:[40,32], r:[10,8.2],
-        root:new THREE.Vector3(s*38,-8,-16) }];
+        root:new THREE.Vector3(s*38,-14,-42) }];
     for (const d of defs){
       const segs=[], joints=[];
       d.lens.forEach((len,i)=>{
@@ -326,44 +331,52 @@ class Hand {
         tip:new THREE.Vector3(), goal:new THREE.Vector3() };
     }
   }
-  solve(f, targetWorld){           // FABRIK in hand-local space
+  solve(f, targetWorld){           // planar IK in the finger's flexion plane
+    // The old unconstrained FABRIK folded fingers back on themselves whenever
+    // the target was well inside full extension (the usual case): with no
+    // hinge plane or joint limits, segments doubled back and buried themselves
+    // in the palm/second segment. Instead, solve analytically in the plane
+    // spanned by the root->target chord and local up: segment angles relative
+    // to the chord are phi_i = m + off_i*B (equal bends per joint), and (m,B)
+    // are found by Newton-Raphson from sum(L cos phi)=D, sum(L sin phi)=0.
+    // Segment lengths and the tip position are then exact by construction.
     const F = this.fingers[f];
     const t = this.root.worldToLocal(targetWorld.clone());
-    const [p0] = [F.root]; const pts = F.pts, lens = F.lens;
-    const total = lens.reduce((a,b)=>a+b,0)-1;
-    const d = t.clone().sub(p0), dist = d.length();
-    if (dist > total) t.copy(p0).addScaledVector(d.normalize(), total);
-    pts[0].copy(p0); pts[pts.length-1].copy(t);
-    for (let it=0; it<8; it++){
-      for (let i=pts.length-1;i>0;i--){           // backward
-        const dir = pts[i-1].clone().sub(pts[i]);
-        const L = lens[i-1]||lens[lens.length-1];
-        if (dir.lengthSq()<1e-6) dir.set(0,-1,0);
-        pts[i-1].copy(pts[i]).addScaledVector(dir.normalize(), lens[i-1]);
+    const p0 = F.root, lens = F.lens, pts = F.pts;
+    const total = lens.reduce((a,b)=>a+b,0);
+    const chord = t.clone().sub(p0);
+    let D = chord.length();
+    const maxD = total*0.995;
+    if (D<1e-6){ chord.set(0,-0.35,-1); D=chord.length(); }
+    if (D>maxD){ chord.multiplyScalar(maxD/D); D=maxD; }  // out of reach: stretch toward it
+    t.copy(p0).add(chord);
+    const e1 = chord.clone().normalize();                          // root -> target
+    let e2 = new THREE.Vector3(0,1,0).addScaledVector(e1, -e1.y);  // up, orthogonalised
+    if (e2.lengthSq()<1e-4) e2 = new THREE.Vector3(0,0,-1).addScaledVector(e1, e1.z);
+    e2.normalize();                                                // bend direction (the arch)
+    const n = lens.length;
+    const off = lens.map((_,i)=>(n-1)/2-i);
+    let B = n===3 ? Math.acos(THREE.MathUtils.clamp((3*(D/total)-1)/2,-1,1))
+                  : 2*Math.acos(THREE.MathUtils.clamp(D/total,-1,1));
+    let m = 0;
+    const clampStep = v=>THREE.MathUtils.clamp(v,-0.6,0.6);
+    for (let it=0; it<24; it++){
+      let fx=-D, fy=0, j00=0, j01=0, j10=0, j11=0;
+      for (let i=0;i<n;i++){
+        const phi=m+off[i]*B, c=Math.cos(phi), s=Math.sin(phi);
+        fx+=lens[i]*c; fy+=lens[i]*s;
+        j00-=lens[i]*s; j01-=lens[i]*off[i]*s; j10+=lens[i]*c; j11+=lens[i]*off[i]*c;
       }
-      pts[0].copy(p0);
-      for (let i=1;i<pts.length;i++){              // forward
-        const dir = pts[i].clone().sub(pts[i-1]).normalize();
-        pts[i].copy(pts[i-1]).addScaledVector(dir, lens[i-1]);
-      }
-      pts[pts.length-1].copy(t);
+      if (Math.abs(fx)<1e-4 && Math.abs(fy)<1e-4) break;
+      const det=j00*j11-j01*j10; if (Math.abs(det)<1e-9) break;
+      m += clampStep((-fx*j11+fy*j01)/det);
+      B = THREE.MathUtils.clamp(B+clampStep((-j00*fy+j10*fx)/det), 0, 2.6);
     }
-    { // typing arch: lift intermediate joints when the finger has slack
-      const slack = THREE.MathUtils.clamp((total-dist)/Math.max(total,1), 0, 1);
-      const arch = Math.min(slack*26, 19);
-      if (arch>1.5) for (let i=1;i<pts.length-1;i++)
-        pts[i].y += arch*Math.sin(Math.PI*i/(pts.length-1));
-      for (let it=0; it<3; it++){
-        pts[pts.length-1].copy(t);
-        for (let i=pts.length-1;i>0;i--){
-          const dir=pts[i-1].clone().sub(pts[i]); if (dir.lengthSq()<1e-6) dir.set(0,-1,0);
-          pts[i-1].copy(pts[i]).addScaledVector(dir.normalize(), lens[i-1]);
-        }
-        pts[0].copy(p0);
-        for (let i=1;i<pts.length;i++)
-          pts[i].copy(pts[i-1]).addScaledVector(pts[i].clone().sub(pts[i-1]).normalize(), lens[i-1]);
-        pts[pts.length-1].copy(t);
-      }
+    pts[0].copy(p0);
+    for (let i=0;i<n;i++){
+      const phi=m+off[i]*B;
+      const dir=e1.clone().multiplyScalar(Math.cos(phi)).addScaledVector(e2, Math.sin(phi));
+      pts[i+1].copy(pts[i]).addScaledVector(dir, lens[i]);
     }
     // orient segment meshes joint->joint
     const Z = new THREE.Vector3(0,0,1), q = new THREE.Quaternion(), dir = new THREE.Vector3();
@@ -388,12 +401,17 @@ const handL = new Hand('L'), handR = new Hand('R');
 const HANDS = { L:handL, R:handR };
 const handOf = f => HANDS[f[0]];
 
-// palm base poses from home-row geometry
+// palm base poses from home-row geometry. The knuckle line must sit well
+// behind and above the home row: fingers are 78-106mm long, so knuckles only
+// ~42mm behind the keys (the old +96/+46 placement) forced every finger to
+// fold up double to touch its key. At +126/+60 the knuckle-to-home-key chord
+// is 0.77-0.85 of full finger length -- a natural hover curl -- and the palm
+// itself sits mostly behind the keyboard instead of on top of the keys.
 function palmBase(side){
   const hk = side==='L' ? ['KeyA','KeyF'] : ['KeyJ','Semicolon'];
   const x = (keyWorld[hk[0]].x + keyWorld[hk[1]].x)/2 + (side==='L'?-13:13);
-  const z = keyWorld[HOME_KEY[side+'0']].z + 96;
-  return new THREE.Vector3(x, TOP+46, z);
+  const z = keyWorld[HOME_KEY[side+'0']].z + 126;
+  return new THREE.Vector3(x, TOP+60, z);
 }
 const BASE = { L:palmBase('L'), R:palmBase('R') };
 const BASE_ROT = {
@@ -566,9 +584,11 @@ function fingerGoal(f, now){
       goal=keyPoint(id, 4, 1.5); activeKey=id; press=Math.max(press,0.85);
     }
   }
-  // thumb resting goal is the spacebar centre-ish, hovered
-  if (f.endsWith('4')){ const sp=keyWorld.Space;
-    if (!activeKey) goal=new THREE.Vector3(sp.x+(f==='L4'?-38:38), TOP+13, sp.z+3); }
+  // thumbs strike/rest on their own side of the spacebar, not its centre --
+  // the centre is out of comfortable reach from either thumb root
+  if (f.endsWith('4')){ const sp=keyWorld.Space, offX = f==='L4'?-44:30;
+    if (activeKey==='Space') goal.x = sp.x+offX;
+    if (!activeKey) goal=new THREE.Vector3(sp.x+offX, TOP+13, sp.z+3); }
   return { goal, activeKey, press };
 }
 function handShiftFor(side, tWall){
@@ -578,9 +598,10 @@ function handShiftFor(side, tWall){
     if (playT>=s.time-s.travel-150 && playT<=s.time+250 && s.finger[0]===side){
       const fk=s.finger.endsWith('4')?'Space':(HOME_KEY[s.finger]??s.key);
       const a=keyWorld[fk], b=keyWorld[s.key];
-      // stretch allowance: fingers can reach ~55mm from home knuckle line
-      dx=THREE.MathUtils.clamp((b.x-a.x)*0.42,-34,34);
-      dz=THREE.MathUtils.clamp((b.z-a.z)*0.38,-20,20); found=true;
+      // the whole hand travels a large share of the way to far keys (number
+      // row, pinky reaches); fingers alone cannot cover that distance
+      dx=THREE.MathUtils.clamp((b.x-a.x)*0.60,-60,60);
+      dz=THREE.MathUtils.clamp((b.z-a.z)*0.75,-48,30); found=true;
     }
   }
   const bob = Math.sin(tWall*1.4 + (side==='L'?0:1.7))*0.7;
@@ -604,9 +625,10 @@ function tick(){
     rateWin.push(now); rateWin=rateWin.filter(t=>now-t<4000);
   }
   const activeByKey={};
+  const handShiftNow={};
   // hands: position first (with shift follow + roll), then finger IK
   for (const side of ['L','R']){
-    const h=HANDS[side], sh=handShiftFor(side, now/1000);
+    const h=HANDS[side], sh=handShiftFor(side, now/1000); handShiftNow[side]=sh;
     const k= side==='L'?0.45:-0.45;
     const targetPos = BASE[side].clone().add(new THREE.Vector3(sh.x, sh.y + (sh.found?1.5:0), sh.z));
     h.root.position.lerp(targetPos, 1-Math.exp(-dt/90));
@@ -624,6 +646,10 @@ function tick(){
     for (const f in h.fingers){
       const F=h.fingers[f];
       const {goal,activeKey,press}=fingerGoal(f, now);
+      // idle fingers ride along with the shifting hand (their goal is the home
+      // key shifted by the same offset), instead of stretching back to the
+      // unshifted home key while the knuckles have moved away
+      if (!activeKey){ const sh=handShiftNow[side]; goal.x+=sh.x; goal.z+=sh.z; }
       if (activeKey){ pressOf[activeKey]=Math.max(pressOf[activeKey]||0, press);
                       if (press>0.05) activeInfo={key:activeKey,finger:f}; }
       if (f===h.thumbSide || activeKey) pressOf[activeKey??'']=pressOf[activeKey??'']||0;
