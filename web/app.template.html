@@ -220,7 +220,7 @@ function makeLabel(k){
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy=4; tex.colorSpace=THREE.SRGBColorSpace;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w/1000, h/1000),
     new THREE.MeshBasicMaterial({ map:tex, transparent:true, toneMapped:false }));
-  m.rotation.x = -Math.PI/2; m.rotation.z = Math.PI; // read from typist side
+  m.rotation.x = -Math.PI/2; // lay flat; text top points away from typist (-Z), readable from typist side
   m.position.y = 0.0113; m.userData.keyId = k.id;
   const hl = new THREE.Mesh(new THREE.PlaneGeometry(k.w_mm/1000, k.d_mm/1000),
     new THREE.MeshBasicMaterial({ color:0xffb454, transparent:true, opacity:0,
