@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<!-- GENERATED FILE: web/index.html is built from web/app.template.html by
+     scripts/build_standalone.py (inlines vendored Three.js + keyboard data).
+     Edit the template, then run: python3 scripts/build_standalone.py -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TouchType 3D — scripted hands typing on a 101-key keyboard</title>
+<style>
+  :root{ --panel:#171a20; --ink:#e8eaf0; --dim:#9aa3b2; --acc:#ffb454; --acc2:#6cb4ff; }
+  *{box-sizing:border-box} html,body{margin:0;height:100%;background:#101319;color:var(--ink);
+    font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+  #app{display:flex;height:100vh}
+  #side{width:352px;min-width:352px;background:var(--panel);border-right:1px solid #262b35;
+    padding:18px 18px 14px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+  h1{font-size:19px;margin:0} h1 span{color:var(--acc)}
+  .sub{color:var(--dim);font-size:12px;margin-top:-8px}
+  label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:4px}
+  textarea{width:100%;height:118px;resize:vertical;background:#0d1015;color:var(--ink);
+    border:1px solid #2b313c;border-radius:8px;padding:9px 10px;font:13px/1.5 ui-monospace,Menlo,monospace}
+  .row{display:flex;gap:8px;align-items:center}
+  button{background:#232936;color:var(--ink);border:1px solid #333c4d;border-radius:8px;
+    padding:8px 13px;cursor:pointer;font-size:13px} button:hover{background:#2c3547}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#1a1206;font-weight:600;min-width:104px}
+  button.primary:hover{background:#ffc274} button.active{outline:2px solid var(--acc2)}
+  input[type=range]{flex:1;accent-color:var(--acc)}
+  .val{font-variant-numeric:tabular-nums;color:var(--acc);min-width:74px;text-align:right;font-size:13px}
+  .cams label{margin-bottom:6px}
+  #out{background:#0d1015;border:1px solid #2b313c;border-radius:8px;padding:10px 11px;
+    font:13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;
+    height:128px;overflow-y:auto;color:#cfd6e2}
+  #out .caret{color:var(--acc);animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  #prog{height:6px;background:#232936;border-radius:3px;overflow:hidden}
+  #progbar{height:100%;width:0%;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+  .stats{display:flex;gap:14px;font-size:12px;color:var(--dim)} .stats b{color:var(--ink);font-weight:600}
+  .chk{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--ink);text-transform:none;letter-spacing:0}
+  .chk input{accent-color:var(--acc)}
+  #view{flex:1;position:relative;min-width:0}
+  canvas{display:block}
+  #hud{position:absolute;left:16px;bottom:14px;background:rgba(13,16,21,.82);border:1px solid #2b313c;
+    border-radius:10px;padding:9px 14px;font-size:13px;backdrop-filter:blur(4px);pointer-events:none}
+  #hud b{color:var(--acc)} #hud .dim{color:var(--dim)}
+  kbd{background:#2a3140;border:1px solid #414c60;border-bottom-width:2px;border-radius:5px;padding:0 6px;
+    font:12px ui-monospace,monospace}
+  #err{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:30px;color:#ffb4b4;
+    background:rgba(10,12,16,.92);z-index:5}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <h1>TouchType <span>3D</span></h1>
+    <p class="sub">Procedural hands typing from a script on a forma-generated
+      <b>101-key</b> PC keyboard (<kbd>keyboard.glb</kbd>, 19.05&nbsp;mm pitch). Drag to orbit · scroll to zoom · click a keycap to press it.</p>
+
+    <div>
+      <label for="script">Typing script</label>
+      <textarea id="script">The quick brown fox jumps over the lazy dog.
+Pack my box with five dozen liquor jugs.
+
+Sphinx of black quartz, judge my vow!
+How vexingly quick daft zebras jump — 0123456789.
+Meet at 9:30, bring $1,250.50 &amp; the C++ notes (v2.0).
+
+Touch typing keeps every finger home on ASDF and JKL;,
+striking out and back so the hands barely travel at all.</textarea>
+    </div>
+
+    <div class="row">
+      <button id="play" class="primary">▶ Type</button>
+      <button id="restart">↺ Restart</button>
+      <button id="loop" class="active" title="Loop the script">Loop</button>
+    </div>
+
+    <div>
+      <label>Speed</label>
+      <div class="row"><input id="wpm" type="range" min="15" max="160" value="65">
+        <span class="val" id="wpmval">65 WPM</span></div>
+    </div>
+
+    <div class="cams">
+      <label>Camera</label>
+      <div class="row">
+        <button data-cam="overview">Overview</button><button data-cam="top">Top</button>
+        <button data-cam="typist">Typist</button><button data-cam="macro">Macro&nbsp;follow</button>
+      </div>
+    </div>
+
+    <div class="row" style="gap:16px">
+      <label class="chk"><input type="checkbox" id="sound" checked> Keyclick sound</label>
+      <label class="chk"><input type="checkbox" id="labels" checked> Key labels</label>
+    </div>
+
+    <div>
+      <label>Typed output</label>
+      <div id="out"></div>
+    </div>
+    <div id="prog"><div id="progbar"></div></div>
+    <div class="stats">
+      <span><b id="st-chars">0</b> chars</span><span><b id="st-rate">0</b> WPM live</span>
+      <span id="st-key"></span>
+    </div>
+    <p class="sub" style="margin-top:auto">Keyboard: <code>python3 scripts/generate_keyboard.py</code> (forma) ·
+      Hands/fingers: procedural Three.js with FABRIK finger IK.</p>
+  </aside>
+
+  <div id="view">
+    <div id="hud"><span class="dim">now typing</span> <b id="hudkey">—</b> <span id="hudfinger" class="dim"></span></div>
+    <div id="err"><div><h2>Could not load the scene</h2><p id="errmsg"></p>
+      <p>This page is self-contained (Three.js, the keyboard GLB and its layout are embedded), so it should work both
+        by double-clicking <code>index.html</code> and served over HTTP, e.g.
+        <code>python3 -m http.server 8000 --directory web</code> then open <code>http://localhost:8000</code>.
+        If it still fails, your browser may have WebGL disabled — try a current Chrome, Edge, Firefox or Safari.</p></div></div>
+  </div>
+</div>
+
+<script>
+// Classic (non-module) watchdog: if the module below fails to boot for any
+// reason, show the error overlay instead of a silently black viewport.
+window.__ttShowErr = msg=>{
+  const m=document.getElementById('errmsg'); if(m) m.textContent=msg;
+  const d=document.getElementById('err'); if(d) d.style.display='grid';
+};
+window.addEventListener('error', e=> window.__ttShowErr(e.message||String(e.error||'error')));
+window.addEventListener('unhandledrejection', e=> window.__ttShowErr(String(e.reason||'error')));
+window.__ttWatchdog = setTimeout(()=>{
+  if (!window.__ttBooted) window.__ttShowErr('Timed out loading the 3D scene (no WebGL, or the embedded Three.js modules failed to start).');
+}, 15000);
+</script>
+<script type="module">
+// The placeholders below are replaced by scripts/build_standalone.py when
+// generating index.html from this template. Vendor sources are imported via
+// Blob URLs so the generated page works from file:// (external ES modules
+// and fetch() are CORS-blocked there, which previously left the viewport
+// black) as well as over HTTP.
+const __VENDOR_SOURCES = /*__VENDOR_SOURCES__*/;
+const __blob = (src, rewrite)=>{
+  const url = URL.createObjectURL(new Blob([rewrite ? rewrite(src) : src], {type:'text/javascript'}));
+  return url;
+};
+const threeURL = __blob(__VENDOR_SOURCES.three);
+const __fromThree = src => src.replace(/from\s+(['"])three\1/g, `from '${threeURL}'`);
+const utilsURL = __blob(__VENDOR_SOURCES.BufferGeometryUtils, __fromThree);
+const gltfURL = __blob(__VENDOR_SOURCES.GLTFLoader, src =>
+  __fromThree(src).replace(/from\s+(['"])\.\.\/utils\/BufferGeometryUtils\.js\1/g, `from '${utilsURL}'`));
+const THREE = await import(threeURL);
+const { OrbitControls } = await import(__blob(__VENDOR_SOURCES.OrbitControls, __fromThree));
+const { RoundedBoxGeometry } = await import(__blob(__VENDOR_SOURCES.RoundedBoxGeometry, __fromThree));
+const { RoomEnvironment } = await import(__blob(__VENDOR_SOURCES.RoomEnvironment, __fromThree));
+const { GLTFLoader } = await import(gltfURL);
+
+const $ = id => document.getElementById(id);
+const view = $('view');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+} catch(e) { $('err').style.display='grid'; $('errmsg').textContent=e.message; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x141820);
+scene.fog = new THREE.Fog(0x141820, 750, 1900);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(42, 1, 1, 5000);
+camera.position.set(365, 395, 530);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 15, 0);
+controls.maxPolarAngle = Math.PI*0.49; controls.minDistance = 60; controls.maxDistance = 1600;
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a2f26, 0.55));
+const key = new THREE.DirectionalLight(0xfff1dd, 1.6);
+key.position.set(220, 420, 260); key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.left=-420; key.shadow.camera.right=420; key.shadow.camera.top=320; key.shadow.camera.bottom=-320;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x88aaff, 0.5); rim.position.set(-300,200,-300); scene.add(rim);
+
+// ---- desk -------------------------------------------------------------
+const desk = new THREE.Mesh(new THREE.CircleGeometry(2300, 48),
+  new THREE.MeshStandardMaterial({ color:0x5f4630, roughness:0.9 }));
+desk.rotation.x = -Math.PI/2; desk.receiveShadow = true; scene.add(desk);
+
+// ---- keyboard (forma GLB, mm via x1000 scale) --------------------------
+// Embedded keyboard layout + GLB (base64) injected here by the build script.
+const EMBEDDED_LAYOUT = /*__EMBEDDED_LAYOUT__*/;
+const EMBEDDED_GLB_BASE64 = /*__EMBEDDED_GLB__*/"";
+const layout = EMBEDDED_LAYOUT;
+const META = layout.meta, TOP = META.key_top_z_mm;
+const byId = {}; const keyWorld = {};   // id -> {x,z} centre in mm (three coords)
+for (const k of layout.keys){ byId[k.id]=k; keyWorld[k.id]={ x:k.cx, z:-k.cy }; }
+
+const kbGroup = new THREE.Group(); scene.add(kbGroup);
+const keyNodes = {};   // id -> THREE node (animated in Y)
+function makeLabel(k){
+  const w = Math.max(k.w_mm-5, 10), h = Math.max(k.d_mm-5, 10);
+  const cv = document.createElement('canvas'); cv.width=256; cv.height=128;
+  const g = cv.getContext('2d');
+  const dark = (k.cls==='alpha');
+  g.fillStyle = dark ? 'rgba(38,40,46,0.92)' : 'rgba(232,234,238,0.95)';
+  g.textAlign='center'; g.textBaseline='middle';
+  const lines = k.label.split('\n');
+  const fs = k.wu>=2 ? 44 : (k.label.length>2 ? 40 : 62);
+  g.font = `600 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+  lines.forEach((ln,i)=> g.fillText(ln,128,64+(i-(lines.length-1)/2)*54));
+  if (k.sub){ g.font='600 34px -apple-system, Helvetica, Arial'; g.globalAlpha=.75;
+              g.fillText(k.sub,128,26); g.globalAlpha=1; }
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy=4; tex.colorSpace=THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w/1000, h/1000),
+    new THREE.MeshBasicMaterial({ map:tex, transparent:true, toneMapped:false }));
+  m.rotation.x = -Math.PI/2; m.rotation.z = Math.PI; // read from typist side
+  m.position.y = 0.0113; m.userData.keyId = k.id;
+  const hl = new THREE.Mesh(new THREE.PlaneGeometry(k.w_mm/1000, k.d_mm/1000),
+    new THREE.MeshBasicMaterial({ color:0xffb454, transparent:true, opacity:0,
+      blending:THREE.AdditiveBlending, depthWrite:false, toneMapped:false }));
+  hl.rotation.x = -Math.PI/2; hl.position.y = 0.01115;
+  return { label:m, highlight:hl };
+}
+const labelMeshes = [], hlMeshes = {};
+const __glbBytes = Uint8Array.from(atob(EMBEDDED_GLB_BASE64), c=>c.charCodeAt(0));
+await new Promise((res, rej)=>{
+  new GLTFLoader().parse(__glbBytes.buffer, '', glb=>{
+    glb.scene.scale.setScalar(1000);           // forma metres -> scene millimetres
+    glb.scene.traverse(o=>{
+      o.castShadow = true; o.receiveShadow = true;
+      const id = layout.keys.find(k=> o.name===k.id || o.name.startsWith(k.id+'_'))?.id;
+      if (id && o.isMesh){
+        keyNodes[id]=o; o.userData.keyId=id;
+        const {label,highlight} = makeLabel(byId[id]);
+        o.add(highlight); o.add(label);
+        labelMeshes.push(label); hlMeshes[id]=highlight;
+      }
+    });
+    kbGroup.add(glb.scene); res();
+  }, rej);
+}).catch(e=>{ $('err').style.display='grid'; $('errmsg').textContent=String(e); throw e; });
+const keyBaseY = {}; for (const id in keyNodes) keyBaseY[id]=keyNodes[id].position.y;
+
+// ---- hands ------------------------------------------------------------
+const FINGER_ORDER = { L:['L0','L1','L2','L3'], R:['R0','R1','R2','R3'] };
+const FNAME = { L0:'left pinky',L1:'left ring',L2:'left middle',L3:'left index',L4:'left thumb',
+                R0:'right index',R1:'right middle',R2:'right ring',R3:'right pinky',R4:'right thumb' };
+const KNUCKLE_X = { L:{L0:-33,L1:-11,L2:11,L3:30}, R:{R0:-30,R1:-11,R2:11,R3:33} };
+const SEG_LEN = { // [proximal, middle, distal]
+  L0:[34,24,20],L1:[44,31,24],L2:[47,33,26],L3:[44,30,24],
+  R0:[44,30,24],R1:[47,33,26],R2:[44,31,24],R3:[34,24,20] };
+const HOME_KEY = { L0:'KeyA',L1:'KeyS',L2:'KeyD',L3:'KeyF',R0:'KeyJ',R1:'KeyK',R2:'KeyL',R3:'Semicolon' };
+const skin = color=> new THREE.MeshStandardMaterial({ color, roughness:0.62, metalness:0.0 });
+const skinMat = skin(0xd99e73), skinMatR = skin(0xd5966c);
+skinMat.envMapIntensity = skinMatR.envMapIntensity = 0.5;
+const nailMat = new THREE.MeshStandardMaterial({ color:0xe9cdb4, roughness:0.4 });
+const sleeveMat = new THREE.MeshStandardMaterial({ color:0x3d4b63, roughness:0.9 });
+
+function capsuleAlongZ(r, len){
+  const geo = new THREE.CapsuleGeometry(r, Math.max(len-2*r, 1), 4, 14);
+  geo.translate(0, len/2, 0);   // origin at joint, spans 0..len along +Y
+  geo.rotateX(Math.PI/2);       // +Y -> +Z
+  return geo;
+}
+class Hand {
+  constructor(side){
+    this.side=side; this.thumbSide = side==='L' ? 'L4':'R4';
+    this.root = new THREE.Group(); scene.add(this.root);
+    const mat = side==='L' ? skinMat : skinMatR;
+    // palm: rounded box + domed back + thumb mound
+    const palmGeo = new THREE.CapsuleGeometry(40,26,8,20); palmGeo.rotateX(Math.PI/2);
+    const palm = new THREE.Mesh(palmGeo, mat);
+    palm.scale.set(1.03,0.30,1.0);   // flattened capsule: organic palm, rounded knuckle edge
+    palm.castShadow = palm.receiveShadow = true; this.root.add(palm);
+    const knuckleBarGeo = new THREE.CapsuleGeometry(8.5,60,4,12); knuckleBarGeo.rotateZ(Math.PI/2);
+    const knuckleBar = new THREE.Mesh(knuckleBarGeo, mat);
+    knuckleBar.position.set(0,1,-48); knuckleBar.castShadow=true; this.root.add(knuckleBar);
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(1,20,14), mat);
+    const s = side==='L'?1:-1;
+    mound.scale.set(15,10,27); mound.position.set(s*35,-4,-8); mound.castShadow=true; this.root.add(mound);
+    // wrist + forearm + sleeve, trailing back toward the typist (+Z local)
+    const wrist = new THREE.Mesh(new THREE.SphereGeometry(1,20,14), mat);
+    wrist.scale.set(34,15,26); wrist.position.set(0,-2,52); wrist.castShadow=true; this.root.add(wrist);
+    const arm = new THREE.Group(); arm.position.set(0,-4,46); arm.rotation.x = 0.24; this.root.add(arm);
+    const foreGeo = new THREE.CapsuleGeometry(19,95,6,16); foreGeo.rotateX(Math.PI/2); foreGeo.translate(0,0,58);
+    const fore = new THREE.Mesh(foreGeo, mat);
+    fore.castShadow=true; arm.add(fore);
+    const cuffGeo = new THREE.CylinderGeometry(23.5,24.5,10,20); cuffGeo.rotateX(Math.PI/2); cuffGeo.translate(0,0,108);
+    const cuff = new THREE.Mesh(cuffGeo, new THREE.MeshStandardMaterial({color:0xd8d3c8,roughness:0.9}));
+    cuff.castShadow=true; arm.add(cuff);
+    const sleeveGeo = new THREE.CylinderGeometry(23,25.5,62,20); sleeveGeo.rotateX(Math.PI/2); sleeveGeo.translate(0,0,146);
+    const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
+    sleeve.castShadow=true; arm.add(sleeve);
+    // fingers
+    this.fingers = {};
+    const defs = [...FINGER_ORDER[side].map(f=>({f, lens:SEG_LEN[f],
+        r:[7.6,6.6,5.4], root:new THREE.Vector3(KNUCKLE_X[side][f],-5,-54)})),
+      { f:this.thumbSide, lens:[40,32], r:[10,8.2],
+        root:new THREE.Vector3(s*38,-8,-16) }];
+    for (const d of defs){
+      const segs=[], joints=[];
+      d.lens.forEach((len,i)=>{
+        const m = new THREE.Mesh(capsuleAlongZ(d.r[i], len), mat);
+        m.castShadow = m.receiveShadow = true; this.root.add(m); segs.push(m);
+        const j = new THREE.Mesh(new THREE.SphereGeometry(d.r[i]*0.98,14,10), mat);
+        j.castShadow=true; this.root.add(j); joints.push(j);
+      });
+      const nail = new THREE.Mesh(new RoundedBoxGeometry(d.r.at(-1)*1.15,1.8,d.lens.at(-1)*0.45,2,1), nailMat);
+      nail.castShadow=true; this.root.add(nail);
+      // initial joints: reach forward (-Z) and droop down
+      const pts=[d.root.clone()]; let p=d.root.clone();
+      const pitch = d.f.endsWith('4') ? [0.15,0.75] : [-0.28,0.35,1.05];  // arch: knuckle high, tip droops to key
+      d.lens.forEach((len,i)=>{
+        const a=pitch[Math.min(i,pitch.length-1)];
+        const dir = d.f.endsWith('4')
+          ? new THREE.Vector3(-s*Math.sin(a)*0.7, -Math.sin(a)*0.55, -Math.cos(a)).normalize()
+          : new THREE.Vector3(0, -Math.sin(a), -Math.cos(a));
+        p=p.clone().addScaledVector(dir,len); pts.push(p);
+      });
+      this.fingers[d.f] = { ...d, segs, jointMeshes:joints, nail, pts,
+        tip:new THREE.Vector3(), goal:new THREE.Vector3() };
+    }
+  }
+  solve(f, targetWorld){           // FABRIK in hand-local space
+    const F = this.fingers[f];
+    const t = this.root.worldToLocal(targetWorld.clone());
+    const [p0] = [F.root]; const pts = F.pts, lens = F.lens;
+    const total = lens.reduce((a,b)=>a+b,0)-1;
+    const d = t.clone().sub(p0), dist = d.length();
+    if (dist > total) t.copy(p0).addScaledVector(d.normalize(), total);
+    pts[0].copy(p0); pts[pts.length-1].copy(t);
+    for (let it=0; it<8; it++){
+      for (let i=pts.length-1;i>0;i--){           // backward
+        const dir = pts[i-1].clone().sub(pts[i]);
+        const L = lens[i-1]||lens[lens.length-1];
+        if (dir.lengthSq()<1e-6) dir.set(0,-1,0);
+        pts[i-1].copy(pts[i]).addScaledVector(dir.normalize(), lens[i-1]);
+      }
+      pts[0].copy(p0);
+      for (let i=1;i<pts.length;i++){              // forward
+        const dir = pts[i].clone().sub(pts[i-1]).normalize();
+        pts[i].copy(pts[i-1]).addScaledVector(dir, lens[i-1]);
+      }
+      pts[pts.length-1].copy(t);
+    }
+    { // typing arch: lift intermediate joints when the finger has slack
+      const slack = THREE.MathUtils.clamp((total-dist)/Math.max(total,1), 0, 1);
+      const arch = Math.min(slack*26, 19);
+      if (arch>1.5) for (let i=1;i<pts.length-1;i++)
+        pts[i].y += arch*Math.sin(Math.PI*i/(pts.length-1));
+      for (let it=0; it<3; it++){
+        pts[pts.length-1].copy(t);
+        for (let i=pts.length-1;i>0;i--){
+          const dir=pts[i-1].clone().sub(pts[i]); if (dir.lengthSq()<1e-6) dir.set(0,-1,0);
+          pts[i-1].copy(pts[i]).addScaledVector(dir.normalize(), lens[i-1]);
+        }
+        pts[0].copy(p0);
+        for (let i=1;i<pts.length;i++)
+          pts[i].copy(pts[i-1]).addScaledVector(pts[i].clone().sub(pts[i-1]).normalize(), lens[i-1]);
+        pts[pts.length-1].copy(t);
+      }
+    }
+    // orient segment meshes joint->joint
+    const Z = new THREE.Vector3(0,0,1), q = new THREE.Quaternion(), dir = new THREE.Vector3();
+    F.segs.forEach((m,i)=>{
+      m.position.copy(pts[i]);
+      dir.subVectors(pts[i+1], pts[i]).normalize();
+      q.setFromUnitVectors(Z, dir); m.quaternion.copy(q);
+    });
+    F.jointMeshes.forEach((m,i)=> m.position.copy(pts[i]));
+    { // nail sits on top of the distal segment, basis-aligned (no twist)
+      const n=pts.length-1, r=F.r.at(-1);
+      const zA=pts[n].clone().sub(pts[n-1]).normalize();
+      const xA=new THREE.Vector3(0,1,0).cross(zA);
+      if (xA.lengthSq()<1e-6) xA.set(1,0,0); xA.normalize();
+      const yA=zA.clone().cross(xA).normalize();
+      F.nail.position.copy(pts[n-1]).addScaledVector(zA, F.lens.at(-1)*0.72).addScaledVector(yA, r*0.82);
+      F.nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA,yA,zA));
+    }
+  }
+}
+const handL = new Hand('L'), handR = new Hand('R');
+const HANDS = { L:handL, R:handR };
+const handOf = f => HANDS[f[0]];
+
+// palm base poses from home-row geometry
+function palmBase(side){
+  const hk = side==='L' ? ['KeyA','KeyF'] : ['KeyJ','Semicolon'];
+  const x = (keyWorld[hk[0]].x + keyWorld[hk[1]].x)/2 + (side==='L'?-13:13);
+  const z = keyWorld[HOME_KEY[side+'0']].z + 96;
+  return new THREE.Vector3(x, TOP+46, z);
+}
+const BASE = { L:palmBase('L'), R:palmBase('R') };
+const BASE_ROT = {
+  L:new THREE.Euler(-0.14,-0.16,-0.10),
+  R:new THREE.Euler(-0.14, 0.16, 0.10),
+};
+function placeHand(hand, pos, rot){ hand.root.position.copy(pos); hand.root.quaternion.setFromEuler(rot); }
+placeHand(handL, BASE.L, BASE_ROT.L); placeHand(handR, BASE.R, BASE_ROT.R);
+handL.root.updateMatrixWorld(true); handR.root.updateMatrixWorld(true);
+for (const h of [handL,handR]) for (const f in h.fingers){
+  const hk = keyWorld[HOME_KEY[f] ?? 'Space'];
+  const tgt = new THREE.Vector3(hk.x, TOP+13, hk.z+2);
+  h.fingers[f].tip.copy(tgt); h.fingers[f].goal.copy(tgt); h.solve(f, tgt);
+}
+
+// ---- char -> key mapping (US layout) -----------------------------------
+const charMap = new Map();
+{
+  const shifted = { Digit1:'!',Digit2:'@',Digit3:'#',Digit4:'$',Digit5:'%',Digit6:'^',Digit7:'&',
+    Digit8:'*',Digit9:'(',Digit0:')',Minus:'_',Equal:'+',BracketLeft:'{',BracketRight:'}',
+    Backslash:'|',Semicolon:':',Quote:'"',Comma:'<',Period:'>',Slash:'?',Backquote:'~' };
+  for (const k of layout.keys){
+    if (/^Key[A-Z]$/.test(k.id)){ charMap.set(k.label.toLowerCase(),{key:k.id,shift:false});
+                                   charMap.set(k.label,{key:k.id,shift:true}); }
+    else if (shifted[k.id]){ charMap.set(k.label,{key:k.id,shift:false});
+                             charMap.set(shifted[k.id],{key:k.id,shift:true}); }
+  }
+  charMap.set(' ',{key:'Space',thumb:true});
+  charMap.set('\n',{key:'Enter'}); charMap.set('\t',{key:'Tab'});
+}
+
+// ---- schedule generation ------------------------------------------------
+let strokes=[], totalMs=1, playT=0, playing=false, loop=true, thumbAlt=false;
+const pressOf = {};            // keyId -> 0..1 this frame
+const manualPressUntil = {};   // keyId -> clock ms
+let audioCtx=null;
+function clickSound(vol=0.5){
+  try{
+  if (!$('sound').checked) return;
+  audioCtx ??= new (window.AudioContext||window.webkitAudioContext)();
+  if (audioCtx.state==='suspended') audioCtx.resume();
+  const t = audioCtx.currentTime;
+  const dur=0.045, buf=audioCtx.createBuffer(1, audioCtx.sampleRate*dur, audioCtx.sampleRate);
+  const ch=buf.getChannelData(0); for(let i=0;i<ch.length;i++) ch[i]=(Math.random()*2-1)*(1-i/ch.length);
+  const src=audioCtx.createBufferSource(); src.buffer=buf;
+  const hp=audioCtx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=1800;
+  const g=audioCtx.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  src.connect(hp).connect(g).connect(audioCtx.destination); src.start(t);
+  const o=audioCtx.createOscillator(), og=audioCtx.createGain();
+  o.frequency.setValueAtTime(190,t); o.frequency.exponentialRampToValueAtTime(70,t+0.05);
+  og.gain.setValueAtTime(vol*0.5,t); og.gain.exponentialRampToValueAtTime(0.001,t+0.06);
+  o.connect(og).connect(audioCtx.destination); o.start(t); o.stop(t+0.07);
+  }catch(e){ /* audio unavailable (e.g. headless) */ }
+}
+const easeIn = t=>t*t, easeOut = t=>1-(1-t)*(1-t);
+function buildSchedule(){
+  const text = $('script').value;
+  const wpm = +$('wpm').value, base = 60000/(wpm*5);
+  strokes=[]; let t=180, prevKey=null, prevFinger=null;
+  thumbAlt=false;
+  for (const ch of text){
+    const m = charMap.get(ch) ?? charMap.get(ch.toLowerCase());
+    if (!m){ continue; }
+    let keyId=m.key, finger=byId[keyId].finger;
+    if (m.thumb){ thumbAlt=!thumbAlt; finger = thumbAlt?'L4':'R4'; keyId='Space'; }
+    const kw = keyWorld[keyId];
+    let travel=110;
+    if (prevKey){ const pk=keyWorld[prevKey];
+      travel = THREE.MathUtils.clamp(Math.hypot(kw.x-pk.x,kw.z-pk.z)*5.5, 80, 240); }
+    const st = { time:t, char:ch, key:keyId, finger, travel, fired:false,
+                 shift:null };
+    if (m.shift){
+      const sf = (finger[0]==='L') ? 'R3':'L0';
+      st.shift = { key: sf==='R3'?'ShiftRight':'ShiftLeft', finger:sf };
+    }
+    strokes.push(st);
+    let pauseF = 0.78 + Math.random()*0.5;
+    if ('.!?'.includes(ch)) pauseF*=2.3; else if (',;:'.includes(ch)) pauseF*=1.45;
+    else if (ch==='\n') pauseF*=2.8; else if (ch===' ') pauseF*=0.85;
+    if (prevFinger===finger) pauseF*=0.72;         // same-finger repeats are quicker
+    t += base*pauseF; prevKey=keyId; prevFinger=finger;
+  }
+  totalMs = t+500;
+  playT=0; for (const s of strokes) s.fired=false;
+  updateOutput();
+}
+const typedSoFar = ()=> strokes.filter(s=>s.time<=playT).map(s=>s.char).join('');
+function updateOutput(){
+  const txt = typedSoFar();
+  $('out').innerHTML='';
+  $('out').append(document.createTextNode(txt));
+  const c=document.createElement('span'); c.className='caret'; c.textContent='▌'; $('out').append(c);
+  $('out').scrollTop = $('out').scrollHeight;
+  $('st-chars').textContent = txt.length;
+}
+$('script').addEventListener('input', buildSchedule);
+$('wpm').addEventListener('input', e=>{ $('wpmval').textContent=e.target.value+' WPM'; buildSchedule(); });
+$('play').addEventListener('click', ()=>{
+  playing=!playing; $('play').textContent = playing?'⏸ Pause':'▶ Type';
+  if (playing && playT>=totalMs-1){ buildSchedule(); }
+});
+$('restart').addEventListener('click', ()=>{ buildSchedule(); if(!playing) $('play').click(); });
+$('loop').addEventListener('click', e=>{ loop=!loop; e.currentTarget.classList.toggle('active',loop); });
+$('labels').addEventListener('change', e=> labelMeshes.forEach(m=>m.visible=e.target.checked));
+
+// ---- camera presets -----------------------------------------------------
+let camGoal=null, macro=false;
+function setCam(name){
+  macro = name==='macro';
+  document.querySelectorAll('[data-cam]').forEach(b=>b.classList.toggle('active', b.dataset.cam===name));
+  const P={ overview:[[365,395,530],[10,10,0]], top:[[0,545,150],[0,0,-6]],
+            typist:[[-70,235,440],[0,20,-24]], macro:[null,null] }[name];
+  if (!macro) camGoal={ pos:new THREE.Vector3(...P[0]), tgt:new THREE.Vector3(...P[1]) };
+}
+document.querySelectorAll('[data-cam]').forEach(b=> b.addEventListener('click',()=>setCam(b.dataset.cam)));
+setCam('overview');
+
+// ---- pointer: click / tap a keycap to press it --------------------------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt=null;
+renderer.domElement.addEventListener('pointerdown', e=>{ downAt=[e.clientX,e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e=>{
+  if (!downAt || Math.hypot(e.clientX-downAt[0], e.clientY-downAt[1])>5) return;
+  const r=renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
+  ray.setFromCamera(ndc,camera);
+  const hits = ray.intersectObjects([...Object.values(keyNodes), ...labelMeshes], false);
+  if (!hits.length) return;
+  const id = hits[0].object.userData.keyId; if (!id) return;
+  manualPressUntil[id] = performance.now()+260;
+  clickSound(0.55);
+  const k=byId[id];
+  let ch = k.label.length===1 ? k.label : '';
+  if (id==='Space') ch=' '; else if (id==='Enter') ch='\n'; else if (id==='Backspace'){
+    $('script').value = $('script').value.slice(0,-1); buildSchedule(); return; }
+  if (ch || id==='Space' || id==='Enter'){ $('script').value += ch; buildSchedule(); }
+});
+
+// ---- per-frame finger goals ---------------------------------------------
+const V = ()=>new THREE.Vector3();
+function keyPoint(keyId, lift, zoff=2){
+  const kw=keyWorld[keyId]; return new THREE.Vector3(kw.x, TOP+lift, kw.z+zoff);
+}
+function fingerGoal(f, now){
+  // returns {goal:Vector3(world), press:0..1 for key, activeKey, handShift:{x,z}}
+  const home = HOME_KEY[f];
+  let goal = keyPoint(home ?? 'Space', 13);
+  let activeKey=null, press=0;
+  // scheduled strokes approaching / striking / releasing
+  for (const s of strokes){
+    const jobs=[{key:s.key,finger:s.finger,time:s.time,travel:s.travel}];
+    if (s.shift) jobs.push({key:s.shift.key,finger:s.shift.finger,time:s.time-40,travel:120});
+    for (const j of jobs){
+      if (j.finger!==f) continue;
+      const tA=j.time-j.travel, tD=j.time, tR=j.time+170;
+      if (playT>=tA && playT<tD){ goal=keyPoint(j.key,11); activeKey=j.key; }
+      else if (playT>=tD && playT<=tR){
+        const down = playT<tD+65;
+        press = down ? easeIn((playT-tD)/65) : 1-easeOut((playT-(tD+65))/105);
+        const lift = 11 - press*8.5;
+        goal=keyPoint(j.key,lift, 1.5); activeKey=j.key;
+        if (s.fired===false && playT>=tD && j.key===s.key){ s.fired=true; clickSound(0.34); updateOutput(); }
+      }
+    }
+  }
+  // manual presses (pointer) move that finger too
+  if (manualPressUntil[home] && manualPressUntil[home] > performance.now()) { /* home already */ }
+  for (const id in manualPressUntil){
+    if (performance.now() < manualPressUntil[id] && byId[id].finger===f){
+      goal=keyPoint(id, 4, 1.5); activeKey=id; press=Math.max(press,0.85);
+    }
+  }
+  // thumb resting goal is the spacebar centre-ish, hovered
+  if (f.endsWith('4')){ const sp=keyWorld.Space;
+    if (!activeKey) goal=new THREE.Vector3(sp.x+(f==='L4'?-38:38), TOP+13, sp.z+3); }
+  return { goal, activeKey, press };
+}
+function handShiftFor(side, tWall){
+  // follow the active finger of this hand part-way from home
+  let dx=0,dz=0, found=false;
+  for (const s of strokes){
+    if (playT>=s.time-s.travel-150 && playT<=s.time+250 && s.finger[0]===side){
+      const fk=s.finger.endsWith('4')?'Space':(HOME_KEY[s.finger]??s.key);
+      const a=keyWorld[fk], b=keyWorld[s.key];
+      // stretch allowance: fingers can reach ~55mm from home knuckle line
+      dx=THREE.MathUtils.clamp((b.x-a.x)*0.42,-34,34);
+      dz=THREE.MathUtils.clamp((b.z-a.z)*0.38,-20,20); found=true;
+    }
+  }
+  const bob = Math.sin(tWall*1.4 + (side==='L'?0:1.7))*0.7;
+  return { x:dx, z:dz, y:bob, found };
+}
+
+// ---- resize / loop -------------------------------------------------------
+function resize(){
+  const w=view.clientWidth, h=view.clientHeight;
+  renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view); resize();
+
+let lastNow=performance.now(), rateWin=[];
+function tick(){
+  requestAnimationFrame(tick);
+  const now=performance.now(), dt=Math.min(now-lastNow,80); lastNow=now;
+  if (playing){
+    playT += dt;
+    if (playT>=totalMs){ if (loop){ buildSchedule(); } else { playing=false; $('play').textContent='▶ Type'; } }
+    rateWin.push(now); rateWin=rateWin.filter(t=>now-t<4000);
+  }
+  const activeByKey={};
+  // hands: position first (with shift follow + roll), then finger IK
+  for (const side of ['L','R']){
+    const h=HANDS[side], sh=handShiftFor(side, now/1000);
+    const k= side==='L'?0.45:-0.45;
+    const targetPos = BASE[side].clone().add(new THREE.Vector3(sh.x, sh.y + (sh.found?1.5:0), sh.z));
+    h.root.position.lerp(targetPos, 1-Math.exp(-dt/90));
+    const rot = BASE_ROT[side].clone();
+    rot.z += sh.x*0.0016*(side==='L'?1:-1) + Math.sin(now/900+(side==='L'?0:2))*0.006;
+    rot.x += Math.sin(now/1100+(side==='R'?1:0))*0.008;
+    const q=new THREE.Quaternion().setFromEuler(rot);
+    h.root.quaternion.slerp(q, 1-Math.exp(-dt/110));
+  }
+  scene.updateMatrixWorld(true);
+  for (const id in pressOf) pressOf[id]=0;
+  let activeInfo=null;
+  for (const side of ['L','R']){
+    const h=HANDS[side];
+    for (const f in h.fingers){
+      const F=h.fingers[f];
+      const {goal,activeKey,press}=fingerGoal(f, now);
+      if (activeKey){ pressOf[activeKey]=Math.max(pressOf[activeKey]||0, press);
+                      if (press>0.05) activeInfo={key:activeKey,finger:f}; }
+      if (f===h.thumbSide || activeKey) pressOf[activeKey??'']=pressOf[activeKey??'']||0;
+      // idle fingers drift a little; their goal follows hand shift so they don't stretch
+      const lam = activeKey? 16 : 6.5;
+      F.tip.lerp(goal, 1-Math.exp(-dt/1000*lam));
+      // tiny organic tremor on hover
+      const jig = activeKey?0:0.35;
+      const target = F.tip.clone(); target.x+=Math.sin(now/317+f.length*7)*jig; target.y+=Math.cos(now/271)*jig*0.6;
+      h.solve(f, target);
+      if (f.endsWith('4') && activeKey==='Space') pressOf.Space=Math.max(pressOf.Space||0,press);
+    }
+  }
+  // shift-key presses affect their keycaps too
+  for (const s of strokes){
+    if (s.shift && playT>=s.time-40 && playT<=s.time+170){
+      const p = playT<s.time? easeIn(Math.min((playT-(s.time-40))/80,1))*0.4
+                 : (playT<s.time+65?1:1-easeOut((playT-(s.time+65))/105));
+      pressOf[s.shift.key]=Math.max(pressOf[s.shift.key]||0, THREE.MathUtils.clamp(p,0,1));
+    }
+  }
+  for (const id in keyNodes){
+    const p=pressOf[id]||0;
+    keyNodes[id].position.y = keyBaseY[id] - p*0.0026;
+    if (hlMeshes[id]) hlMeshes[id].material.opacity = p*0.55;
+  }
+  // HUD + stats
+  if (activeInfo){
+    $('hudkey').textContent = byId[activeInfo.key].label.replace('\n',' ')||'Space';
+    $('hudfinger').textContent = '· '+FNAME[activeInfo.finger];
+    $('st-key').innerHTML = 'key <b>'+(byId[activeInfo.key].label.replace('\n',' ')||'Space')+'</b>';
+  }
+  const charsTyped = strokes.filter(s=>s.time<=playT).length;
+  $('progbar').style.width = (totalMs? (playT/totalMs*100):0)+'%';
+  const spanS = rateWin.length>4 ? (now-rateWin[0])/1000 : 0;
+  $('st-rate').textContent = spanS>0.5 ? Math.round((rateWin.length/spanS)/5) : 0;
+
+  // camera
+  if (macro && activeInfo){
+    const kw=keyWorld[activeInfo.key];
+    const tgt=new THREE.Vector3(kw.x, TOP+4, kw.z);
+    const off=new THREE.Vector3(95,150,175);
+    camera.position.lerp(tgt.clone().add(off), 1-Math.exp(-dt/160));
+    controls.target.lerp(tgt, 1-Math.exp(-dt/120));
+  } else if (camGoal){
+    camera.position.lerp(camGoal.pos, 1-Math.exp(-dt/140));
+    controls.target.lerp(camGoal.tgt, 1-Math.exp(-dt/140));
+    if (camera.position.distanceTo(camGoal.pos)<1.5) camGoal=null;
+  }
+  controls.update();
+  renderer.render(scene,camera);
+}
+buildSchedule();
+// URL params for deep-linking / automated captures: ?autoplay=1&cam=typist&t=3200&wpm=90
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('wpm')){ $('wpm').value=q.get('wpm'); $('wpmval').textContent=q.get('wpm')+' WPM'; buildSchedule(); }
+  if (q.has('cam')) setCam(q.get('cam'));
+  if (q.has('t')){ playT=+q.get('t'); for (const s of strokes) if (s.time<=playT) s.fired=true; updateOutput(); }
+  if (q.get('autoplay')){ playing=true; $('play').textContent='⏸ Pause'; }
+}
+window.__ttBooted = true; clearTimeout(window.__ttWatchdog);
+tick();
+window.__touchtype = { strokes:()=>strokes, setPlaying:v=>{playing=v}, playT:()=>playT };
+</script>
+</body>
+</html>
