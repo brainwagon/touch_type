@@ -66,12 +66,16 @@ red Esc / blue Enter).
   home. The whole hand leans/rolls part-way toward far reaches, the other
   fingers stay parked over their home keys, and idle fingers have a small
   organic drift. Space alternates between thumbs.
-- **Hands.** Procedural Three.js models (capsule palm, knuckle bar, thumb
-  mound, three-segment fingers with nails, forearm + sleeve). Fingertips are
-  placed by a per-finger planar IK solver (segment angles in the finger's
-  flexion plane, solved exactly), and the hands sit behind/above the home
-  row far enough that the knuckle-to-key chord is ~0.8 of full finger
-  length, so fingers arch naturally over the keys instead of folding back.
+- **Hands.** Raymarched signed-distance-field models: each hand is a
+  bounding box whose shader sphere-traces a smooth-union SDF (rounded-box
+  palm, knuckle bar, thumb mound, tapered-capsule finger segments, wrist,
+  forearm, cuff and sleeve, with nail primitives coloured separately). Joint
+  positions come from the per-finger planar IK solver (segment angles in the
+  finger's flexion plane, solved exactly) and are streamed to the shader as
+  uniforms every frame; the equivalent capsule meshes remain as invisible
+  shadow proxies. The hands sit behind/above the home row far enough that
+  the knuckle-to-key chord is ~0.8 of full finger length, so fingers arch
+  naturally over the keys instead of folding back.
 
 ## Controls
 
